@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+
+{% block title %}Application Logs{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="{{ url_for('main.index') }}">Dashboard</a></li>
+                <li class="breadcrumb-item active">Logs</li>
+            </ol>
+        </nav>
+        <h2><i class="bi bi-file-text"></i> Application Logs</h2>
+        <p class="text-muted">Latest 500 lines from the application log file</p>
+    </div>
+    <div>
+        <button class="btn btn-outline-primary btn-sm" onclick="location.reload()">
+            <i class="bi bi-arrow-clockwise"></i> Refresh
+        </button>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5 class="mb-0">Log Output</h5>
+        <div class="btn-group btn-group-sm" role="group">
+            <button type="button" class="btn btn-outline-secondary" onclick="scrollToTop()">
+                <i class="bi bi-arrow-up"></i> Top
+            </button>
+            <button type="button" class="btn btn-outline-secondary" onclick="scrollToBottom()">
+                <i class="bi bi-arrow-down"></i> Bottom
+            </button>
+            <button type="button" class="btn btn-outline-secondary" onclick="toggleWrap()">
+                <i class="bi bi-text-wrap"></i> Wrap
+            </button>
+        </div>
+    </div>
+    <div class="card-body p-0">
+        <div class="log-container p-3" id="logContainer" style="white-space: pre-wrap;">{{ log_content }}</div>
+    </div>
+</div>
+
+<!-- Log Filters -->
+<div class="row mt-4">
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h6 class="mb-0">Filter Logs</h6>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label">Filter by level:</label>
+                    <div class="btn-group w-100" role="group">
+                        <input type="radio" class="btn-check" name="logLevel" id="levelAll" value="all" checked>
+                        <label class="btn btn-outline-secondary btn-sm" for="levelAll">All</label>
+
+                        <input type="radio" class="btn-check" name="logLevel" id="levelError" value="ERROR">
+                        <label class="btn btn-outline-danger btn-sm" for="levelError">Errors</label>
+
+                        <input type="radio" class="btn-check" name="logLevel" id="levelWarning" value="WARNING">
+                        <label class="btn btn-outline-warning btn-sm" for="levelWarning">Warnings</label>
+
+                        <input type="radio" class="btn-check" name="logLevel" id="levelInfo" value="INFO">
+                        <label class="btn btn-outline-info btn-sm" for="levelInfo">Info</label>
+                    </div>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Search:</label>
+                    <input type="text" class="form-control form-control-sm" id="searchInput" placeholder="Search in logs...">
+                </div>
+                <button class="btn btn-primary btn-sm w-100" onclick="applyFilters()">
+                    <i class="bi bi-funnel"></i> Apply Filters
+                </button>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card">
+            <div class="card-header">
+                <h6 class="mb-0">Log Statistics</h6>
+            </div>
+            <div class="card-body">
+                <div class="row text-center">
+                    <div class="col-3">
+                        <div class="h5 mb-0 text-danger" id="errorCount">0</div>
+                        <small>Errors</small>
+                    </div>
+                    <div class="col-3">
+                        <div class="h5 mb-0 text-warning" id="warningCount">0</div>
+                        <small>Warnings</small>
+                    </div>
+                    <div class="col-3">
+                        <div class="h5 mb-0 text-info" id="infoCount">0</div>
+                        <small>Info</small>
+                    </div>
+                    <div class="col-3">
+                        <div class="h5 mb-0 text-secondary" id="totalLines">0</div>
+                        <small>Total</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+let originalLogContent = '';
+let isWrapped = true;
+
+document.addEventListener('DOMContentLoaded', function() {
+    const logContainer = document.getElementById('logContainer');
+    originalLogContent = logContainer.textContent;
+    updateLogStats();
+    scrollToBottom();
+});
+
+function scrollToTop() {
+    document.getElementById('logContainer').scrollTop = 0;
+}
+
+function scrollToBottom() {
+    const container = document.getElementById('logContainer');
+    container.scrollTop = container.scrollHeight;
+}
+
+function toggleWrap() {
+    const container = document.getElementById('logContainer');
+    isWrapped = !isWrapped;
+    container.style.whiteSpace = isWrapped ? 'pre-wrap' : 'pre';
+}
+
+function applyFilters() {
+    const selectedLevel = document.querySelector('input[name="logLevel"]:checked').value;
+    const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+    const logContainer = document.getElementById('logContainer');
+
+    let lines = originalLogContent.split('\n');
+
+    // Filter by log level
+    if (selectedLevel !== 'all') {
+        lines = lines.filter(line => line.includes(`[${selectedLevel}]`));
+    }
+
+    // Filter by search term
+    if (searchTerm) {
+        lines = lines.filter(line => line.toLowerCase().includes(searchTerm));
+    }
+
+    logContainer.textContent = lines.join('\n');
+    updateLogStats(lines);
+}
+
+function updateLogStats(lines = null) {
+    if (!lines) {
+        lines = originalLogContent.split('\n');
+    }
+
+    const errorCount = lines.filter(line => line.includes('[ERROR]')).length;
+    const warningCount = lines.filter(line => line.includes('[WARNING]')).length;
+    const infoCount = lines.filter(line => line.includes('[INFO]')).length;
+
+    document.getElementById('errorCount').textContent = errorCount;
+    document.getElementById('warningCount').textContent = warningCount;
+    document.getElementById('infoCount').textContent = infoCount;
+    document.getElementById('totalLines').textContent = lines.length;
+}
+
+// Auto-refresh logs every 30 seconds
+setInterval(function() {
+    if (document.hasFocus()) {
+        location.reload();
+    }
+}, 30000);
+</script>
+{% endblock %}

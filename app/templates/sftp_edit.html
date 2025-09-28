@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+
+{% block title %}Edit SFTP Account - {{ account.name }}{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="{{ url_for('main.index') }}">Dashboard</a></li>
+                <li class="breadcrumb-item active">Edit SFTP Account</li>
+            </ol>
+        </nav>
+
+        <div class="card">
+            <div class="card-header">
+                <h4 class="mb-0"><i class="bi bi-server"></i> Edit SFTP Account: {{ account.name }}</h4>
+            </div>
+            <div class="card-body">
+                <form method="post" action="{{ url_for('sftp.update', account_id=account.id) }}">
+                    <div class="mb-3">
+                        <label class="form-label">Account Name <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" name="name" value="{{ account.name }}" required>
+                        <div class="form-text">Friendly name for this SFTP account</div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-8">
+                            <div class="mb-3">
+                                <label class="form-label">Host <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control" name="host" value="{{ account.host }}" required>
+                                <div class="form-text">SFTP server hostname or IP address</div>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="mb-3">
+                                <label class="form-label">Port</label>
+                                <input type="number" class="form-control" name="port" value="{{ account.port or 22 }}" min="1" max="65535">
+                                <div class="form-text">Default: 22</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Username <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control" name="username" value="{{ account.username }}" required>
+                        <div class="form-text">SFTP username</div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label">Password</label>
+                        <input type="password" class="form-control" name="password" placeholder="Enter new password to change">
+                        <div class="form-text">
+                            <i class="bi bi-shield-lock text-warning"></i>
+                            Leave blank to keep current password. Passwords are stored encrypted.
+                        </div>
+                    </div>
+
+                    <div class="alert alert-info">
+                        <h6 class="alert-heading"><i class="bi bi-info-circle"></i> Security Note</h6>
+                        <p class="mb-0">
+                            For better security, consider using SSH key authentication instead of passwords.
+                            Contact your server administrator for key-based authentication setup.
+                        </p>
+                    </div>
+
+                    <hr>
+
+                    <div class="row mb-3">
+                        <div class="col">
+                            <h6>Connection Status</h6>
+                            <p class="text-muted small">
+                                Last known connection status. Use "Test Connection" to verify current settings.
+                            </p>
+                        </div>
+                    </div>
+
+                    <div class="d-flex justify-content-between">
+                        <div>
+                            <button type="submit" class="btn btn-primary">
+                                <i class="bi bi-check-circle"></i> Save Changes
+                            </button>
+                            <a href="{{ url_for('main.index') }}" class="btn btn-outline-secondary">
+                                <i class="bi bi-x-circle"></i> Cancel
+                            </a>
+                        </div>
+                        <div>
+                            <form method="post" action="{{ url_for('sftp.test_connection', account_id=account.id) }}" style="display: inline;">
+                                <button type="submit" class="btn btn-outline-info">
+                                    <i class="bi bi-wifi"></i> Test Connection
+                                </button>
+                            </form>
+                            <form method="post" action="{{ url_for('sftp.delete', account_id=account.id) }}"
+                                  style="display: inline;"
+                                  data-confirm="Are you sure you want to delete this SFTP account? Any channels using this account will be updated to not use SFTP.">
+                                <button type="submit" class="btn btn-danger">
+                                    <i class="bi bi-trash"></i> Delete
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Usage Information -->
+        <div class="card mt-4">
+            <div class="card-header">
+                <h6 class="mb-0">Account Usage</h6>
+            </div>
+            <div class="card-body">
+                <p class="text-muted small mb-2">This SFTP account is currently used by:</p>
+                {% set channels_using_account = [] %}
+                {% for channel in account.channels %}
+                    {% if channels_using_account.append(channel) %}{% endif %}
+                {% endfor %}
+
+                {% if channels_using_account %}
+                    <ul class="list-unstyled mb-0">
+                        {% for channel in channels_using_account %}
+                            <li>
+                                <i class="bi bi-collection-play text-primary"></i>
+                                <a href="{{ url_for('channels.view', channel_id=channel.id) }}" class="text-decoration-none">
+                                    {{ channel.name }}
+                                </a>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="text-muted mb-0"><em>No channels are currently using this SFTP account.</em></p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}YouTube Downloader Manager{% endblock %}</title>
+
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css" rel="stylesheet">
+
+    <!-- Custom CSS -->
+    <style>
+        .status-badge {
+            font-size: 0.75rem;
+        }
+        .table-sm td {
+            padding: 0.25rem;
+            vertical-align: middle;
+        }
+        .log-container {
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 0.375rem;
+            max-height: 500px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 0.875rem;
+        }
+        .navbar-brand {
+            font-weight: 600;
+        }
+        .card-stats {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+        .btn-group-sm > .btn {
+            font-size: 0.75rem;
+        }
+    </style>
+
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <!-- Navigation -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container">
+            <a class="navbar-brand" href="{{ url_for('main.index') }}">
+                <i class="bi bi-download"></i> YouTube Downloader
+            </a>
+
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav me-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('main.index') }}">
+                            <i class="bi bi-house"></i> Dashboard
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('main.logs') }}">
+                            <i class="bi bi-file-text"></i> Logs
+                        </a>
+                    </li>
+                </ul>
+
+                <ul class="navbar-nav">
+                    <li class="nav-item">
+                        <a class="nav-link" href="{{ url_for('main.status') }}">
+                            <i class="bi bi-activity"></i> Status
+                        </a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Flash Messages -->
+    <div class="container mt-3">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, message in messages %}
+                    <div class="alert alert-{{ 'danger' if category == 'error' else ('success' if category == 'success' else 'info') }} alert-dismissible fade show" role="alert">
+                        <i class="bi bi-{{ 'exclamation-triangle' if category == 'error' else ('check-circle' if category == 'success' else 'info-circle') }}"></i>
+                        {{ message }}
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+    </div>
+
+    <!-- Main Content -->
+    <main class="container py-4">
+        {% block content %}{% endblock %}
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-light mt-5 py-4">
+        <div class="container">
+            <div class="row">
+                <div class="col-md-6">
+                    <p class="text-muted mb-0">
+                        <small>YouTube Downloader Manager</small>
+                    </p>
+                </div>
+                <div class="col-md-6 text-end">
+                    <p class="text-muted mb-0">
+                        <small>
+                            <a href="{{ url_for('main.ping') }}" class="text-decoration-none">Health Check</a> |
+                            <a href="{{ url_for('main.status') }}" class="text-decoration-none">API Status</a>
+                        </small>
+                    </p>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- Custom JS -->
+    <script>
+        // Global status update function
+        function updateStatus() {
+            fetch('/api/stats')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        // Update worker status indicator if exists
+                        const workerStatus = document.getElementById('worker-status');
+                        if (workerStatus) {
+                            const running = data.data.worker.running;
+                            workerStatus.className = `badge ${running ? 'bg-success' : 'bg-secondary'}`;
+                            workerStatus.textContent = running ? 'Running' : 'Stopped';
+                        }
+                    }
+                })
+                .catch(error => console.log('Status update failed:', error));
+        }
+
+        // Update channel-specific status
+        function updateChannelStatus(channelId) {
+            if (!channelId) return;
+
+            fetch(`/api/channels/${channelId}/status`)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.status === 'success') {
+                        const stats = data.data.stats;
+                        const channel = data.data.channel;
+
+                        // Update badge counts
+                        const updateBadge = (id, value) => {
+                            const element = document.getElementById(id);
+                            if (element) element.textContent = value;
+                        };
+
+                        updateBadge(`pending-${channelId}`, stats.pending);
+                        updateBadge(`downloaded-${channelId}`, stats.downloaded + stats.uploaded);
+                        updateBadge(`failed-${channelId}`, stats.failed);
+                        updateBadge(`processing-${channelId}`, stats.processing);
+
+                        // Update statistics on channel detail page
+                        const updateStat = (selector, value) => {
+                            const elements = document.querySelectorAll(selector);
+                            elements.forEach(el => el.textContent = value);
+                        };
+
+                        updateStat('.stat-total', stats.total);
+                        updateStat('.stat-pending', stats.pending);
+                        updateStat('.stat-downloaded', stats.downloaded);
+                        updateStat('.stat-uploaded', stats.uploaded);
+                        updateStat('.stat-failed', stats.failed);
+
+                        // Update download button text and visibility
+                        const downloadBtn = document.querySelector('[onclick*="startDownloads"]');
+                        if (downloadBtn) {
+                            if (stats.pending > 0) {
+                                downloadBtn.style.display = 'inline-block';
+                                downloadBtn.innerHTML = `<i class="bi bi-cloud-download"></i> Download All (${stats.pending})`;
+                            } else {
+                                downloadBtn.style.display = 'none';
+                            }
+                        }
+
+                        // Update fetch status indicator
+                        const fetchStatus = document.getElementById(`fetch-status-${channelId}`);
+                        if (fetchStatus) {
+                            const isRunning = channel.fetch_status === 'running';
+                            fetchStatus.style.display = isRunning ? 'inline' : 'none';
+                        }
+
+                        // Update worker status
+                        updateStatus();
+                    }
+                })
+                .catch(error => console.log('Channel status update failed:', error));
+        }
+
+        // Auto-refresh status every 10 seconds when on channel pages
+        let statusInterval;
+        function startStatusUpdates(channelId = null) {
+            // Clear existing interval
+            if (statusInterval) clearInterval(statusInterval);
+
+            // Update immediately
+            updateStatus();
+            if (channelId) updateChannelStatus(channelId);
+
+            // Set up recurring updates
+            statusInterval = setInterval(() => {
+                updateStatus();
+                if (channelId) updateChannelStatus(channelId);
+            }, 10000); // Every 10 seconds
+        }
+
+        // Stop updates when page unloads
+        window.addEventListener('beforeunload', () => {
+            if (statusInterval) clearInterval(statusInterval);
+        });
+
+        // Handle fetch form submissions
+        function handleFetchSubmit(channelId) {
+            console.log('handleFetchSubmit called with channelId:', channelId);
+
+            const form = document.getElementById('fetchForm');
+            if (!form) {
+                console.error('Fetch form not found');
+                return;
+            }
+
+            // Get form data
+            const formData = new FormData(form);
+            const limit = formData.get('limit');
+            const token = formData.get('fetch_token');
+
+            console.log('Submitting fetch with limit:', limit, 'token:', token);
+
+            // Close modal immediately
+            const modal = document.getElementById('fetchModal');
+            if (modal) {
+                const bsModal = bootstrap.Modal.getInstance(modal);
+                if (bsModal) {
+                    console.log('Closing modal');
+                    bsModal.hide();
+                }
+            }
+
+            // Show "Fetching..." message
+            showNotification('Fetching videos...', 'info');
+
+            // Submit form via AJAX
+            fetch(form.action, {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => {
+                console.log('Fetch response status:', response.status);
+                if (response.ok) {
+                    console.log('Fetch successful');
+                    showNotification('Videos fetched successfully! Updating display...', 'success');
+                    // Update the UI after a short delay
+                    setTimeout(() => {
+                        updateChannelStatus(channelId);
+                        updateStatus();
+                    }, 500);
+                } else {
+                    console.error('Fetch failed with status:', response.status);
+                    showNotification('Failed to fetch videos', 'error');
+                }
+            })
+            .catch(error => {
+                console.error('Fetch error:', error);
+                showNotification('Error connecting to server', 'error');
+            });
+        }
+
+        // Show notification messages
+        function showNotification(message, type = 'info') {
+            const alert = document.createElement('div');
+            const iconMap = {
+                'success': 'bi-check-circle',
+                'error': 'bi-exclamation-triangle',
+                'info': 'bi-info-circle'
+            };
+            const classMap = {
+                'success': 'alert-success',
+                'error': 'alert-danger',
+                'info': 'alert-info'
+            };
+
+            alert.className = `alert ${classMap[type]} alert-dismissible fade show`;
+            alert.innerHTML = `
+                <i class="bi ${iconMap[type]}"></i> ${message}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            `;
+
+            const container = document.querySelector('.container');
+            if (container) {
+                container.insertBefore(alert, container.firstChild);
+                // Auto-remove after 5 seconds
+                setTimeout(() => {
+                    if (alert.parentNode) {
+                        alert.remove();
+                    }
+                }, 5000);
+            }
+        }
+
+        // Start downloads for all pending videos
+        function startDownloads(channelId) {
+            console.log('Starting downloads for channel:', channelId);
+
+            showNotification('Starting downloads...', 'info');
+
+            // Create a form and submit it to download all videos
+            const form = document.createElement('form');
+            form.method = 'POST';
+            form.action = `/channels/${channelId}/download-all`;
+
+            // Submit the form
+            document.body.appendChild(form);
+            form.submit();
+        }
+
+        // Confirmation dialogs for destructive actions
+        document.addEventListener('DOMContentLoaded', function() {
+            const deleteButtons = document.querySelectorAll('[data-confirm]');
+            deleteButtons.forEach(button => {
+                button.addEventListener('click', function(e) {
+                    const message = this.getAttribute('data-confirm');
+                    if (!confirm(message)) {
+                        e.preventDefault();
+                    }
+                });
+            });
+
+            // Start status updates on page load
+            const channelId = window.currentChannelId; // Set by individual pages
+            startStatusUpdates(channelId);
+        });
+    </script>
+
+    {% block extra_js %}{% endblock %}
+</body>
+</html>
