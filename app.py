@@ -66,35 +66,39 @@ class SFTPAccount(Base):
 
 class Channel(Base):
     __tablename__ = "channels"
-    
+
     id = Column(Integer, primary_key=True)
     name = Column(String(200))
     username = Column(String(200), nullable=True)
     source_url = Column(String(1000))
     output_path = Column(String(1000))
     created_at = Column(DateTime, default=datetime.utcnow)
-    
+
     # fetch metadata
     last_fetch_count = Column(Integer, default=0)
     last_fetch_at = Column(DateTime, nullable=True)
     fetch_status = Column(String(50), default="idle")
     last_fetch_limit = Column(Integer, nullable=True)
     fetch_form_token = Column(String(128), nullable=True)  # single-use form token
-    
+
     # active batch id: worker processes only videos whose batch_id matches this
     active_batch = Column(String(128), nullable=True)
-    
+
     # downloads control
     downloads_enabled = Column(Integer, default=1)  # 1=enabled, 0=stopped
-    
+
     # reference to SFTPAccount (optional)
     ftp_account_id = Column(Integer, ForeignKey("sftp_accounts.id"), nullable=True)
     ftp_account = relationship("SFTPAccount")
-    
+
     # per-channel remote path + webhook
     sftp_remote_path = Column(String(1000), nullable=True)
     webhook_url = Column(String(2000), nullable=True)
-    
+
+    # toggles for optional features
+    enable_sftp_upload = Column(Integer, default=1)  # 1=enabled, 0=disabled
+    enable_webhook = Column(Integer, default=1)  # 1=enabled, 0=disabled
+
     videos = relationship("Video", back_populates="channel", cascade="all, delete-orphan")
 
 class Video(Base):
@@ -140,6 +144,8 @@ def ensure_columns():
             "last_fetch_count": "ALTER TABLE channels ADD COLUMN last_fetch_count INTEGER DEFAULT 0",
             "last_fetch_at": "ALTER TABLE channels ADD COLUMN last_fetch_at DATETIME",
             "fetch_status": "ALTER TABLE channels ADD COLUMN fetch_status VARCHAR(50) DEFAULT 'idle'",
+            "enable_sftp_upload": "ALTER TABLE channels ADD COLUMN enable_sftp_upload INTEGER DEFAULT 1",
+            "enable_webhook": "ALTER TABLE channels ADD COLUMN enable_webhook INTEGER DEFAULT 1",
         }
         for col_name, sql in required_channels.items():
             if col_name not in existing_cols:
@@ -205,8 +211,20 @@ INDEX_HTML = """
                 <div class="col-sm-2"><input class="form-control" name="sftp_remote_path" placeholder="Remote path (optional)"></div>
             </div>
             <div class="row g-1 mt-1">
-                <div class="col-sm-6"><input class="form-control" name="webhook_url" placeholder="Webhook URL (per-channel)"></div>
-                <div class="col-sm-6"><button class="btn btn-primary w-100">Create channel</button></div>
+                <div class="col-sm-3"><input class="form-control" name="webhook_url" placeholder="Webhook URL (per-channel)"></div>
+                <div class="col-sm-1">
+                    <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox" name="enable_sftp_upload" value="1" checked id="create_sftp_toggle">
+                        <label class="form-check-label small" for="create_sftp_toggle">SFTP</label>
+                    </div>
+                </div>
+                <div class="col-sm-1">
+                    <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox" name="enable_webhook" value="1" checked id="create_webhook_toggle">
+                        <label class="form-check-label small" for="create_webhook_toggle">Webhook</label>
+                    </div>
+                </div>
+                <div class="col-sm-2"><button class="btn btn-primary w-100">Create channel</button></div>
             </div>
         </form>
         
@@ -295,8 +313,9 @@ CHANNEL_HTML = """
         <p><strong>SFTP:</strong> 
             {% if channel.ftp_account %}{{ channel.ftp_account.username }}@{{ channel.ftp_account.host }}{% else %}-{% endif %} : {{ channel.sftp_remote_path or '.' }}
         </p>
-        <p><strong>Webhook:</strong> {{ channel.webhook_url or '-' }}</p>
-        
+        <p><strong>Webhook:</strong> {{ channel.webhook_url or '-' }} <span class="badge {% if channel.enable_webhook %}bg-success{% else %}bg-secondary{% endif %}">{{ 'Enabled' if channel.enable_webhook else 'Disabled' }}</span></p>
+        <p><strong>SFTP Upload:</strong> <span class="badge {% if channel.enable_sftp_upload %}bg-success{% else %}bg-secondary{% endif %}">{{ 'Enabled' if channel.enable_sftp_upload else 'Disabled' }}</span></p>
+
         <div class="mb-3">
             <form method="post" action="{{ url_for('channels_fetch', channel_id=channel.id) }}" style="display:inline">
                 <label class="form-label small text-muted me-2">Top N:</label>
@@ -410,6 +429,18 @@ EDIT_CHANNEL_HTML = """
             <div class="mb-3">
                 <label class="form-label">Webhook URL</label>
                 <input class="form-control" name="webhook_url" value="{{ channel.webhook_url or '' }}">
+            </div>
+            <div class="mb-3">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="enable_sftp_upload" value="1" {% if channel.enable_sftp_upload %}checked{% endif %} id="edit_sftp_toggle">
+                    <label class="form-check-label" for="edit_sftp_toggle">Enable SFTP Upload</label>
+                </div>
+            </div>
+            <div class="mb-3">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="enable_webhook" value="1" {% if channel.enable_webhook %}checked{% endif %} id="edit_webhook_toggle">
+                    <label class="form-check-label" for="edit_webhook_toggle">Enable Webhook Notifications</label>
+                </div>
             </div>
             <button class="btn btn-primary">Update Channel</button>
         </form>
@@ -881,7 +912,9 @@ def channels_create():
         
         sftp_remote_path = request.form.get("sftp_remote_path") or None
         webhook_url = request.form.get("webhook_url") or None
-        
+        enable_sftp_upload = 1 if request.form.get("enable_sftp_upload") else 0
+        enable_webhook = 1 if request.form.get("enable_webhook") else 0
+
         ch = Channel(
             name=name,
             source_url=source_url,
@@ -890,6 +923,8 @@ def channels_create():
             sftp_remote_path=sftp_remote_path,
             webhook_url=webhook_url,
             downloads_enabled=1,
+            enable_sftp_upload=enable_sftp_upload,
+            enable_webhook=enable_webhook,
         )
         session.add(ch)
         session.commit()
@@ -974,8 +1009,10 @@ def channel_update(channel_id):
         
         ch.sftp_remote_path = request.form.get("sftp_remote_path") or ch.sftp_remote_path
         ch.webhook_url = request.form.get("webhook_url") or ch.webhook_url
+        ch.enable_sftp_upload = 1 if request.form.get("enable_sftp_upload") else 0
+        ch.enable_webhook = 1 if request.form.get("enable_webhook") else 0
         ch.downloads_enabled = 1
-        
+
         session.commit()
         logger.info("Updated channel %s id=%s", ch.name, ch.id)
         return redirect(url_for("channel_view", channel_id=channel_id))
@@ -1289,21 +1326,27 @@ def downloader_loop(stop_event: threading.Event):
                 except Exception:
                     logger.exception("Failed to ensure final filename for %s", v.video_id)
                 
-                # call webhook (per-channel)
+                # call webhook (per-channel) if enabled
                 try:
-                    okw, msgw = post_webhook_url(ch.webhook_url, v.title, downloaded_filename)
-                    logger.info("Webhook result for %s: %s %s", downloaded_filename, okw, msgw)
+                    if ch.enable_webhook:
+                        okw, msgw = post_webhook_url(ch.webhook_url, v.title, downloaded_filename)
+                        logger.info("Webhook result for %s: %s %s", downloaded_filename, okw, msgw)
+                    else:
+                        logger.info("Webhook disabled for channel %s - skipping notification", ch.id)
                 except Exception:
                     logger.exception("Webhook call failed for %s", downloaded_filename)
-                
-                # attempt SFTP upload if account present
+
+                # attempt SFTP upload if account present and enabled
                 uploaded = False
                 upload_msg = "no-sftp"
-                if ch.ftp_account_id:
+                if ch.enable_sftp_upload and ch.ftp_account_id:
                     account = session.query(SFTPAccount).get(ch.ftp_account_id)
                     ok, upload_msg = sftp_upload_file_account(account, ch.sftp_remote_path, local_path, os.path.basename(local_path))
                     if ok:
                         uploaded = True
+                elif not ch.enable_sftp_upload and ch.ftp_account_id:
+                    upload_msg = "sftp-disabled"
+                    logger.info("SFTP upload disabled for channel %s - keeping file locally", ch.id)
                 
                 if uploaded:
                     try:
